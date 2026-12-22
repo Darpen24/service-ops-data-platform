@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "service-ops-data-platform"
 version = "0.1.0"
-description = "Foundation for a local-first service operations data platform."
+description = "Reference implementation of a self-hosted ticket and SLA reporting pipeline."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = { file = "LICENSE" }

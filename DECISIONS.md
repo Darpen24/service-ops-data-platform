@@ -52,7 +52,7 @@
 
 **Decision:** Cloud execution is optional and must never be represented as complete without evidence.
 
-**Rationale:** The portfolio remains usable locally and avoids misleading deployment claims.
+**Rationale:** The project remains usable locally and avoids misleading deployment claims.
 
 ## ADR-010: Terraform apply requires manual approval
 

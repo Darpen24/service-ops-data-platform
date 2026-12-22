@@ -8,7 +8,7 @@ labels: enhancement
 
 ## Proposed outcome
 
-## Business or interview value
+## Business value
 
 ## Data, security, or operational impact
 

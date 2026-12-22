@@ -1,60 +1,62 @@
 # Service Operations Data Platform
 
-A local-first, portfolio-grade data platform for analysing IT incidents and service requests. It is designed to demonstrate practical Data Engineer and Data Analyst skills relevant to interviews in Germany, without using employer or confidential data.
+[![quality](https://github.com/Darpen24/service-ops-data-platform/actions/workflows/quality.yml/badge.svg)](https://github.com/Darpen24/service-ops-data-platform/actions/workflows/quality.yml)
+![Python](https://img.shields.io/badge/python-3.12-blue)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-## Business problem
+A reference implementation of ticket and SLA reporting for IT service teams. It loads service desk tickets into PostgreSQL, checks them and builds reporting tables that answer questions such as:
 
-Service operations teams need reliable answers about ticket volume, backlog, SLA performance, resolution time, recurring categories, team performance, channels, and potential SLA risk. The planned platform will use deterministic synthetic service-management data to make those questions reproducible and safely shareable.
+- How often do we miss our SLA, by priority and by team?
+- How long do tickets take to resolve?
+- Which problems keep coming back?
+- How does ticket volume change from day to day?
 
-## Planned architecture
+Everything needed for the local version is open source and runs on your own machine or server.
+
+**Status:** runs end to end on a made-up sample of 25 tickets. It has not been deployed for a client. See [known gaps](#known-gaps).
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    S[Synthetic Sources] --> I[Python Ingestion]
-    I --> R[Raw Storage]
-    R --> P[(PostgreSQL)]
-    P --> D[dbt]
-    D --> M[Analytics Marts]
-    M --> B[Power BI]
-    P -. Later alternative .-> SF[Snowflake]
-    P -. Later alternative .-> DB[Databricks / Delta Lake]
+    S[Synthetic ticket files] --> L[Sample loader]
+    L --> R[(PostgreSQL raw)]
+    R --> D[dbt models and tests]
+    D --> M[Reporting tables]
+    S --> P[Audited pipeline]
+    P --> T[(PostgreSQL staging)]
+    P --> Q[(Quarantine and run log)]
 ```
 
-Snowflake and Databricks are planned alternative implementations, not mandatory local dependencies.
+The audited pipeline and the reports are two separate paths today. Joining them is the next change.
 
-## Technology roadmap
+## What works today
 
-Python 3.12, PostgreSQL, SQL, Docker Compose, dbt Core, GitHub Actions, Snowflake, PySpark/Delta Lake, Terraform, and Power BI will be introduced only in their planned phases. The local PostgreSQL path remains the runnable baseline.
+| Part | Status |
+| --- | --- |
+| Synthetic ticket generator (JSON, CSV, Parquet) | Works, tested |
+| PostgreSQL schema, sample loader and 20 analysis queries | Works, tested |
+| Pipeline with run log, watermark and quarantine | Works, tested |
+| dbt models, tests and reporting tables | Works, built in CI |
+| CI: tests, linting, types, SQL checks, dbt build, secret scan | Works |
+| Snowflake, Databricks and Terraform files | Design only, never run in a cloud account |
+| Dashboard | Not built |
+| Scheduling and alerts | Not built |
 
-## Current status
+## Known gaps
 
-Phases 0–2 are complete and merged. Phases 3–8 are implemented on a stacked review branch set:
-recoverable ELT, dbt, CI, optional Snowflake/Databricks adapters, and safe Terraform modules.
-Cloud execution, Airflow, and Power BI are not implemented.
+- **SLA breaches are undercounted.** Open tickets that are already past their deadline are not counted as breached.
+- **New tickets do not reach the reports.** The pipeline writes to `staging`, while the reports read from `raw`.
+- **Sample data only.** There is no import from Jira Service Management or another help desk yet.
+- **Local setup only.** Secret management, backups, access roles and personal data deletion rules are not included.
 
-| Phase | Scope | Status |
-| --- | --- | --- |
-| 0 | Project foundation | Complete |
-| 1 | Synthetic data generation and Parquet | Complete |
-| 2 | PostgreSQL and SQL | Complete |
-| 3 | ETL, ELT, and data quality | Implemented; in review |
-| 4 | dbt | Implemented; in review |
-| 5 | CI/CD | Implemented; remote execution pending |
-| 6 | Snowflake | Implemented; cloud execution not run |
-| 7 | Databricks, PySpark, and Delta Lake | Implemented; Spark execution not run |
-| 8 | Terraform | Implemented; in review |
-| 9 | Power BI semantic model | Not started |
-| 10 | Power BI report | Not started |
-| 11 | Orchestration and observability | Not started |
-| 12 | Portfolio and interview package | Not started |
-
-## Prerequisites
+## Requirements
 
 - Python 3.12
-- Docker Desktop with Docker Compose v2 (for PostgreSQL checks)
-- PowerShell 7+ on Windows, or Bash and `make` on macOS/Linux
+- Docker with Docker Compose v2, for PostgreSQL
+- PowerShell 7+ on Windows, or Bash and `make` on macOS and Linux
 
-## Initial setup
+## Setup
 
 Windows PowerShell:
 
@@ -68,65 +70,63 @@ Bash:
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,dbt]"
 cp .env.example .env
 ```
 
-## Development commands
+The password in `.env.example` is for local use only. Change it before sharing or deploying. See [PROJECT_SETUP.md](PROJECT_SETUP.md) for troubleshooting.
 
-| Task | PowerShell | Bash / Make |
-| --- | --- | --- |
-| Smoke test | `.\.venv\Scripts\python -c "from service_ops import foundation_status; print(foundation_status())"` | `make smoke` |
-| Tests | `.\scripts\check.ps1` | `make test` |
-| Ruff | `.\.venv\Scripts\python -m ruff check .` | `make lint` |
-| mypy | `.\.venv\Scripts\python -m mypy src` | `make typecheck` |
-| All non-Docker checks | `.\scripts\check.ps1` | `make check` |
-| Validate Compose | `docker compose --env-file .env.example config` | `make compose-config` |
-| Start PostgreSQL | `docker compose --env-file .env.example up -d` | `make up` |
-| PostgreSQL health | `docker compose --env-file .env.example exec postgres pg_isready -U service_ops_app -d service_ops` | `make postgres-health` |
-| PostgreSQL connection | `docker compose --env-file .env.example exec postgres psql -U service_ops_app -d service_ops -c "SELECT 1"` | `make postgres-connect` |
-| Stop PostgreSQL | `docker compose --env-file .env.example down` | `make down` |
+## Load the sample data and build the reports
 
-`scripts/check.ps1 -WithDocker` runs the PowerShell checks plus the Docker lifecycle. Docker uses `.env` when started directly; copy `.env.example` first and replace its local-only password.
-
-## Phase 1 generation
+In Bash, with the virtual environment active:
 
 ```bash
-# Small reviewable sample (already committed under data/sample/phase-01)
-python -m service_ops generate --count 25 --seed 42 --output-directory data/sample/phase-01
-
-# Larger ignored source data
-python -m service_ops generate --count 1000 --seed 42 --output-directory data/raw/phase-01
-
-# Explicit invalid examples are written separately as invalid_tickets.json
-python -m service_ops generate --count 1000 --seed 42 --inject-defects --defect-rate 0.05
-
-python -m service_ops validate-sample
+set -a; . ./.env; set +a
+docker compose up -d --wait
+python -m service_ops database initialise
+python -m service_ops database load-sample
+cp dbt/service_ops/profiles.yml.example dbt/service_ops/profiles.yml
+dbt build --project-dir dbt/service_ops --profiles-dir dbt/service_ops
 ```
 
-The generator emits teams, agents, customers, categories, subcategories, SLA rules, tickets, ticket status history, and `manifest.json` in JSON, CSV, and Snappy Parquet. See `docs/data_dictionary/phase-01-source-data.md` for relationships and fields.
+The reporting tables are created in the `dbt_analytics` schema. The main ones are `mart_sla_analysis`, `mart_team_performance`, `mart_category_recurrence` and `mart_service_operations_daily`.
 
-## Phase 3 pipeline
+To run the audited pipeline and see its run history:
 
 ```bash
-python -m service_ops database initialise
 python -m service_ops pipeline run-pipeline
 python -m service_ops pipeline show-status
 ```
 
-The pipeline stages valid typed-Parquet tickets, tracks an audit run and source watermark, and
-quarantines malformed ticket records without advancing a failed record's watermark. Phase 4 will
-provide the canonical dbt transformations after this raw/staging contract.
+To generate a larger set of made-up tickets:
 
-## Cost strategy
+```bash
+python -m service_ops generate --count 1000 --seed 42 --output-directory data/raw/generated
+```
 
-Phase 0 uses only local, open-source tooling. Future cloud and paid services remain optional, are documented separately, and will never be provisioned without explicit approval.
+## Development
 
-## Known limitations
+| Task | PowerShell | Bash / Make |
+| --- | --- | --- |
+| All checks, no database needed | `./scripts/check.ps1` | `make check` |
+| Tests | `./scripts/check.ps1` | `make test` |
+| Start PostgreSQL | `docker compose up -d --wait` | `make up` |
+| Stop PostgreSQL | `docker compose down` | `make down` |
 
-- dbt transformations, CI workflow, Snowflake, Databricks, Terraform, and dashboard work are not yet implemented.
-- Snowflake, Databricks, and Power BI are not yet implemented.
-- The Compose service uses a local-development password from `.env`; production secret management is intentionally out of scope for Phase 0.
-- This workstation does not have a native Python 3.12 interpreter; Phase 0 Python checks were executed successfully in an isolated Python 3.12 container.
+Database tests are skipped unless `POSTGRES_HOST` is set.
 
-Start with [PROJECT_SETUP.md](PROJECT_SETUP.md), then [PLANS.md](PLANS.md) and [docs/learning/phase-00-foundation.md](docs/learning/phase-00-foundation.md).
+## Documentation
+
+- [PostgreSQL design](docs/architecture/phase-02-postgresql.md)
+- [Ingestion pipeline](docs/architecture/ingestion-pipeline.md)
+- [Optional cloud adapters](docs/architecture/cloud-adapters.md)
+- [Source data dictionary](docs/data_dictionary/phase-01-source-data.md)
+- [Design decisions](DECISIONS.md)
+- [Implementation log](IMPLEMENTATION_LOG.md)
+
+## Related repositories
+
+- [incident-triage-agent](https://github.com/Darpen24/incident-triage-agent): sorts tickets and drafts replies from runbooks
+- [runbook-rag](https://github.com/Darpen24/runbook-rag): answers questions from runbooks and cites its sources
+
+See [contributing](CONTRIBUTING.md) and [security](SECURITY.md). Licensed under [MIT](LICENSE).

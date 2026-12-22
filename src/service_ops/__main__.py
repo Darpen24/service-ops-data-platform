@@ -15,6 +15,7 @@ from service_ops.generation.generator import generate_dataset
 from service_ops.generation.io import read_committed_sample, write_dataset
 from service_ops.generation.validation import validate_dataset
 from service_ops.ingestion import pipeline
+from service_ops.ingestion.csv_import import import_csv, load_config, read_csv_tickets
 
 
 def _date_argument(value: str) -> date:
@@ -93,6 +94,13 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("ingest", "run-pipeline", "show-status"):
         command = pipeline_commands.add_parser(name)
         command.set_defaults(handler=_pipeline)
+    csv_parser = pipeline_commands.add_parser("import-csv", help="import a ticket export")
+    csv_parser.add_argument("file", type=Path)
+    csv_parser.add_argument("--config", type=Path, default=Path("config/jira_csv.toml"))
+    csv_parser.add_argument(
+        "--dry-run", action="store_true", help="check the file without using the database"
+    )
+    csv_parser.set_defaults(handler=_import_csv)
     return parser
 
 
@@ -132,6 +140,25 @@ def _pipeline(args: argparse.Namespace) -> int:
                 str(manifest["generated_batch_id"]),
                 str(manifest["reproducibility_checksum"]),
             ).as_dict()
+    print(json.dumps(result, indent=2, default=str))
+    return 0
+
+
+def _import_csv(args: argparse.Namespace) -> int:
+    """Import a CSV export, or only report what would be imported."""
+    config = load_config(args.config)
+    if args.dry_run:
+        found = read_csv_tickets(args.file, config)
+        result: object = {
+            "readable_tickets": len(found.tickets),
+            "rejected_rows": [
+                {"row": row.payload["row"], "ticket_id": row.identifier, "reason": row.reason}
+                for row in found.rejected
+            ],
+        }
+    else:
+        with database.connection() as conn:
+            result = import_csv(conn, args.file, config).as_dict()
     print(json.dumps(result, indent=2, default=str))
     return 0
 

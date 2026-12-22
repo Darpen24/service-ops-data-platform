@@ -32,10 +32,10 @@ FROM analytics.fct_tickets
 WHERE status NOT IN ('resolved', 'closed')
 GROUP BY priority;
 
--- 07: SLA-breached ticket count
+-- 07: SLA-breached ticket count, including open tickets past their deadline
 SELECT count(*) AS breached_tickets
 FROM analytics.fct_tickets
-WHERE resolution_minutes > sla_target_hours * 60;
+WHERE coalesce(resolution_minutes, extract(EPOCH FROM now() - created_at) / 60) > sla_target_hours * 60;
 
 -- 08: SLA breach rate for resolved tickets
 SELECT count(*) FILTER (WHERE resolution_minutes > sla_target_hours * 60)::numeric

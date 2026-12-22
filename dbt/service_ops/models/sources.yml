@@ -17,7 +17,12 @@ sources:
         loaded_at_field: loaded_at
       - name: sla_rules
         loaded_at_field: loaded_at
-      - name: tickets
-        loaded_at_field: loaded_at
       - name: ticket_status_history
         loaded_at_field: changed_at
+  - name: staging
+    schema: staging
+    freshness:
+      warn_after: {count: 365, period: day}
+    tables:
+      - name: ticket_ingest
+        loaded_at_field: ingested_at

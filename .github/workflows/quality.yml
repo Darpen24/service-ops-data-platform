@@ -43,6 +43,7 @@ jobs:
       - run: docker compose --env-file .env.example config
       - run: python -m service_ops database initialise
       - run: python -m service_ops database load-sample
+      - run: python -m service_ops pipeline run-pipeline
       - run: cp dbt/service_ops/profiles.yml.example dbt/service_ops/profiles.yml
       - run: dbt parse --project-dir dbt/service_ops --profiles-dir dbt/service_ops
       - run: dbt build --project-dir dbt/service_ops --profiles-dir dbt/service_ops

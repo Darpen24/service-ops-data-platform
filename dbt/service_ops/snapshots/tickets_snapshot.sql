@@ -7,5 +7,5 @@
     updated_at='updated_at'
   )
 }}
-select * from {{ source('raw', 'tickets') }}
+select * from {{ ref('stg_tickets') }}
 {% endsnapshot %}

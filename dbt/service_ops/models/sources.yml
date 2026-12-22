@@ -17,8 +17,6 @@ sources:
         loaded_at_field: loaded_at
       - name: sla_rules
         loaded_at_field: loaded_at
-      - name: tickets
-        loaded_at_field: loaded_at
       - name: ticket_status_history
         loaded_at_field: changed_at
   - name: staging

@@ -1,0 +1,35 @@
+# How to read a Jira or Jira Service Management CSV export.
+# Copy this file for each client and change the values to match their columns.
+
+[source]
+name = "jira-csv"
+# The time zone of the dates in the export. Jira uses the time zone of the person who exports.
+timezone = "UTC"
+date_formats = ["%d/%b/%y %I:%M %p", "%d.%m.%Y %H:%M", "%Y-%m-%d %H:%M"]
+
+# Only the columns listed here are read. Summaries, comments and people are never stored.
+[columns]
+ticket_id = "Issue key"
+created_at = "Created"
+updated_at = "Updated"
+resolved_at = "Resolved"
+priority = "Priority"
+status = "Status"
+ticket_type = "Issue Type"
+# Optional. Remove a line if the export has no such column.
+category = "Custom field (Request Type)"
+team = "Custom field (Team)"
+
+[priorities]
+Highest = "P1"
+High = "P2"
+Medium = "P3"
+Low = "P4"
+Lowest = "P4"
+
+# Resolution targets in clock hours. Business hours and paused time are not taken into account.
+[sla_target_hours]
+P1 = 4
+P2 = 8
+P3 = 24
+P4 = 72

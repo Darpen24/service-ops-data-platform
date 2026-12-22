@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -26,6 +27,20 @@ TICKET_TIMESTAMP_FIELDS = (
     "resolved_at",
     "closed_at",
 )
+
+
+# Exports do not always contain these, so only the created and updated times are required.
+OPTIONAL_TIMESTAMP_FIELDS = {"first_response_at", "in_progress_at", "resolved_at", "closed_at"}
+
+
+@dataclass(frozen=True)
+class RejectedRecord:
+    """A source row that could not be turned into a ticket."""
+
+    identifier: str | None
+    rule: str
+    reason: str
+    payload: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -105,7 +120,7 @@ def _normalise_ticket(ticket: dict[str, Any]) -> dict[str, Any]:
         normalised[field_name] = parse_timestamp(
             normalised.get(field_name),
             field_name,
-            nullable=field_name in {"resolved_at", "closed_at"},
+            nullable=field_name in OPTIONAL_TIMESTAMP_FIELDS,
         )
     return normalised
 
@@ -119,6 +134,9 @@ def _ticket_error(ticket: dict[str, Any]) -> tuple[str, str] | None:
         return "required_timestamp", "created_at and updated_at must be UTC-aware datetimes"
     if updated_at < created_at:
         return "ticket_timestamp_order", "updated_at is earlier than created_at"
+    resolved_at = ticket.get("resolved_at")
+    if isinstance(resolved_at, datetime) and resolved_at < created_at:
+        return "ticket_timestamp_order", "resolved_at is earlier than created_at"
     return None
 
 
@@ -132,6 +150,7 @@ def _watermark(conn: psycopg.Connection[Any], source_name: str) -> datetime | No
 def _record_run_start(
     conn: psycopg.Connection[Any],
     run_id: UUID,
+    source_name: str,
     batch_id: str,
     checksum: str,
     watermark: datetime | None,
@@ -139,19 +158,56 @@ def _record_run_start(
     conn.execute(
         "INSERT INTO audit.pipeline_runs(run_id, source_name, batch_id, source_checksum, status, "
         "watermark_before) VALUES (%s, %s, %s, %s, 'running', %s)",
-        (run_id, SOURCE_NAME, batch_id, checksum, watermark),
+        (run_id, source_name, batch_id, checksum, watermark),
     )
     conn.commit()
 
 
+def _quarantine(
+    conn: psycopg.Connection[Any],
+    run_id: UUID,
+    source_name: str,
+    batch_id: str,
+    record: RejectedRecord,
+) -> None:
+    conn.execute(
+        "INSERT INTO audit.quarantine_records("
+        "run_id, source_name, batch_id, record_identifier, rule_name, reason, raw_payload"
+        ") VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        (
+            run_id,
+            source_name,
+            batch_id,
+            record.identifier,
+            record.rule,
+            record.reason,
+            Jsonb(_json_payload(record.payload)),
+        ),
+    )
+
+
 def run_records(
-    conn: psycopg.Connection[Any], records: Dataset, batch_id: str, source_checksum: str
+    conn: psycopg.Connection[Any],
+    records: Dataset,
+    batch_id: str,
+    source_checksum: str,
+    *,
+    source_name: str = SOURCE_NAME,
+    rejected: Sequence[RejectedRecord] = (),
+    skip_before_watermark: bool = True,
 ) -> PipelineResult:
-    """Stage valid tickets, quarantine invalid records, and advance the watermark atomically."""
+    """Stage valid tickets, quarantine invalid records, and advance the watermark atomically.
+
+    With skip_before_watermark, records that are not newer than the last run are skipped without
+    a check. File exports turn this off, because a file can hold older tickets that were never
+    imported. Each ticket is then compared with its latest staged version instead.
+    """
     run_id = uuid4()
-    watermark_before = _watermark(conn, SOURCE_NAME)
-    _record_run_start(conn, run_id, batch_id, source_checksum, watermark_before)
-    quarantined = 0
+    watermark_before = _watermark(conn, source_name)
+    _record_run_start(conn, run_id, source_name, batch_id, source_checksum, watermark_before)
+    for record in rejected:
+        _quarantine(conn, run_id, source_name, batch_id, record)
+    quarantined = len(rejected)
     valid_tickets: list[dict[str, Any]] = []
     for source_ticket in records["tickets"]:
         issue: tuple[str, str] | None
@@ -165,19 +221,12 @@ def run_records(
             valid_tickets.append(ticket)
             continue
         rule, reason = issue
-        conn.execute(
-            "INSERT INTO audit.quarantine_records("
-            "run_id, source_name, batch_id, record_identifier, rule_name, reason, raw_payload"
-            ") VALUES (%s, %s, %s, %s, %s, %s, %s)",
-            (
-                run_id,
-                SOURCE_NAME,
-                batch_id,
-                ticket.get("ticket_id"),
-                rule,
-                reason,
-                Jsonb(_json_payload(ticket)),
-            ),
+        _quarantine(
+            conn,
+            run_id,
+            source_name,
+            batch_id,
+            RejectedRecord(ticket.get("ticket_id"), rule, reason, ticket),
         )
         quarantined += 1
     conn.commit()
@@ -189,21 +238,32 @@ def run_records(
             watermark_after = watermark_before
             for ticket in valid_tickets:
                 updated_at = ticket["updated_at"]
-                if watermark_before is not None and updated_at <= watermark_before:
-                    continue
                 record_checksum = _checksum(ticket)
-                existing = conn.execute(
-                    "SELECT record_checksum FROM staging.ticket_ingest WHERE batch_id = %s "
-                    "AND ticket_id = %s",
-                    (batch_id, ticket["ticket_id"]),
-                ).fetchone()
+                if skip_before_watermark:
+                    if watermark_before is not None and updated_at <= watermark_before:
+                        continue
+                    existing = conn.execute(
+                        "SELECT record_checksum FROM staging.ticket_ingest WHERE batch_id = %s "
+                        "AND ticket_id = %s",
+                        (batch_id, ticket["ticket_id"]),
+                    ).fetchone()
+                else:
+                    existing = conn.execute(
+                        "SELECT record_checksum, source_updated_at FROM staging.ticket_ingest "
+                        "WHERE ticket_id = %s "
+                        "ORDER BY source_updated_at DESC, ingested_at DESC, batch_id DESC LIMIT 1",
+                        (ticket["ticket_id"],),
+                    ).fetchone()
+                    if existing and (existing[0] == record_checksum or existing[1] > updated_at):
+                        continue
                 conn.execute(
                     "INSERT INTO staging.ticket_ingest("
                     "batch_id, ticket_id, source_updated_at, record_checksum, payload"
                     ") VALUES (%s, %s, %s, %s, %s) "
                     "ON CONFLICT (batch_id, ticket_id) DO UPDATE SET "
                     "source_updated_at = EXCLUDED.source_updated_at, "
-                    "record_checksum = EXCLUDED.record_checksum, payload = EXCLUDED.payload "
+                    "record_checksum = EXCLUDED.record_checksum, payload = EXCLUDED.payload, "
+                    "ingested_at = now() "
                     "WHERE staging.ticket_ingest.record_checksum <> EXCLUDED.record_checksum",
                     (
                         batch_id,
@@ -224,7 +284,7 @@ def run_records(
                     "VALUES (%s, %s) ON CONFLICT (source_name) DO UPDATE SET "
                     "watermark_at = EXCLUDED.watermark_at, "
                     "updated_at = now()",
-                    (SOURCE_NAME, watermark_after),
+                    (source_name, watermark_after),
                 )
             status = "partial" if quarantined else "succeeded"
             conn.execute(

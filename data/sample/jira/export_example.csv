@@ -1,0 +1,7 @@
+Issue key,Issue Type,Status,Priority,Summary,Assignee,Created,Updated,Resolved,Custom field (Request Type),Custom field (Team),Comment,Comment
+IT-101,Service Request,Resolved,Medium,Reset my password,Example Person,01/Dec/26 9:00 AM,01/Dec/26 11:30 AM,01/Dec/26 11:30 AM,Password reset,Identity,first comment,second comment
+IT-102,Incident,In Progress,Highest,Checkout returns errors,Example Person,02/Dec/26 8:15 AM,02/Dec/26 9:00 AM,,Report an outage,Applications,,
+IT-103,Incident,Resolved,High,VPN drops,Example Person,02/Dec/26 1:00 PM,04/Dec/26 10:00 AM,04/Dec/26 10:00 AM,VPN,Network,,
+IT-104,Service Request,Waiting for support,Low,New monitor,,03/Dec/26 10:00 AM,03/Dec/26 10:00 AM,,Hardware request,,,
+IT-105,Service Request,Open,Urgent-ish,Priority is not in the mapping,,03/Dec/26 10:00 AM,03/Dec/26 10:00 AM,,Hardware request,Workplace,,
+IT-106,Service Request,Open,Low,Date cannot be read,,sometime,03/Dec/26 10:00 AM,,Hardware request,Workplace,,

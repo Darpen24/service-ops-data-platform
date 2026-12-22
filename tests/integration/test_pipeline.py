@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from copy import deepcopy
 from datetime import timedelta
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -12,6 +13,7 @@ import pytest
 from service_ops import database
 from service_ops.generation.io import read_committed_sample
 from service_ops.ingestion import pipeline
+from service_ops.ingestion.csv_import import import_csv, load_config
 
 
 @pytest.fixture()
@@ -70,3 +72,30 @@ def test_invalid_record_is_quarantined_and_late_record_is_updated(
     )
     assert corrected.watermark_after is not None
     assert corrected.inserted_count >= 1
+
+
+def test_csv_import_keeps_the_latest_version_and_can_be_repeated(
+    conn: psycopg.Connection[tuple[object, ...]], tmp_path: Path
+) -> None:
+    """A changed ticket gets a new version, and importing the same file twice adds nothing."""
+    config = load_config(database.ROOT / "config" / "jira_csv.toml")
+    export = database.ROOT / "data" / "sample" / "jira" / "export_example.csv"
+    first = import_csv(conn, export, config)
+    assert (first.status, first.inserted_count, first.quarantined_count) == ("partial", 4, 2)
+    repeat = import_csv(conn, export, config)
+    assert (repeat.inserted_count, repeat.updated_count) == (0, 0)
+
+    # IT-104 changes. IT-100 is older than everything imported so far and must still arrive.
+    text = export.read_text(encoding="utf-8").replace(
+        "Low,New monitor,,03/Dec/26 10:00 AM,03/Dec/26 10:00 AM",
+        "High,New monitor,,03/Dec/26 10:00 AM,05/Dec/26 10:00 AM",
+    )
+    text += "IT-100,Incident,Open,Low,Old,,01/Nov/26 9:00 AM,01/Nov/26 9:00 AM,,VPN,Network,,\n"
+    changed = tmp_path / "changed.csv"
+    changed.write_text(text, encoding="utf-8")
+    second = import_csv(conn, changed, config)
+    assert (second.inserted_count, second.updated_count) == (1, 1)
+    assert conn.execute(
+        "SELECT payload ->> 'priority' FROM staging.ticket_ingest WHERE ticket_id = 'IT-104' "
+        "ORDER BY source_updated_at DESC LIMIT 1"
+    ).fetchone() == ("P2",)

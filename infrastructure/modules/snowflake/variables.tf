@@ -13,6 +13,6 @@ variable "warehouse_size" {
   default     = "XSMALL"
   validation {
     condition     = contains(["XSMALL", "SMALL"], var.warehouse_size)
-    error_message = "Only XSMALL or SMALL are permitted by this portfolio module."
+    error_message = "Only XSMALL or SMALL are permitted by this module."
   }
 }

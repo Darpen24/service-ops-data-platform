@@ -2,7 +2,7 @@
 
 ## Supported state
 
-Phase 0 supports local development only. It contains no production deployment, cloud resource, or real operational data.
+This repository supports local use only. It contains no production deployment, live cloud resource or real operational data.
 
 ## Secrets
 

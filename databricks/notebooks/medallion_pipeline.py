@@ -12,4 +12,4 @@
 #     "silver.tickets"
 # )
 # Delta MERGE, OPTIMIZE, history/time travel, broadcast joins, partitions, and streaming checkpoints
-# are documented in docs/learning/phase-07-databricks.md rather than executed locally.
+# are documented in docs/architecture/cloud-adapters.md rather than executed locally.

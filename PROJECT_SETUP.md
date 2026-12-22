@@ -1,4 +1,4 @@
-# Phase 0 setup
+# Setup
 
 ## Windows PowerShell
 
@@ -23,9 +23,9 @@ make postgres-connect
 make down
 ```
 
-## Expected Phase 0 results
+## Expected results
 
-The smoke test prints `service-ops foundation ready`; pytest, Ruff, and mypy complete successfully; and PostgreSQL reports accepting connections before `SELECT 1` succeeds. No business objects should be present in the database.
+The smoke test prints `service-ops foundation ready`; pytest, Ruff, and mypy complete successfully; and PostgreSQL reports accepting connections before `SELECT 1` succeeds. The database is empty until you run the commands in the README's "Load the sample data and build the reports" section.
 
 ## Troubleshooting
 

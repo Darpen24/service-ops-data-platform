@@ -13,22 +13,21 @@ A reference implementation of ticket and SLA reporting for IT service teams. It 
 
 Everything needed for the local version is open source and runs on your own machine or server.
 
-**Status:** runs end to end on a made-up sample of 25 tickets. It has not been deployed for a client. See [known gaps](#known-gaps).
+**Status:** runs end to end on made-up tickets, from the generated sample or a Jira-style CSV file. It has not been deployed for a client or tested with a real Jira export yet. See [known gaps](#known-gaps).
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    S[Synthetic ticket files] --> L[Sample loader]
-    L --> R[(PostgreSQL raw)]
-    R --> D[dbt models and tests]
-    D --> M[Reporting tables]
-    S --> P[Audited pipeline]
+    S[Synthetic sample] --> P[Audited pipeline]
+    J[Jira CSV export] --> P
     P --> T[(PostgreSQL staging)]
     P --> Q[(Quarantine and run log)]
+    S --> R[(PostgreSQL raw: teams, categories, status history)]
+    T --> D[dbt models and tests]
+    R --> D
+    D --> M[Reporting tables]
 ```
-
-The audited pipeline and the reports are two separate paths today. Joining them is the next change.
 
 ## What works today
 
@@ -37,6 +36,7 @@ The audited pipeline and the reports are two separate paths today. Joining them 
 | Synthetic ticket generator (JSON, CSV, Parquet) | Works, tested |
 | PostgreSQL schema, sample loader and 20 analysis queries | Works, tested |
 | Pipeline with run log, watermark and quarantine | Works, tested |
+| CSV import with a mapping file per client | Works, tested on a made-up export |
 | dbt models, tests and reporting tables | Works, built in CI |
 | CI: tests, linting, types, SQL checks, dbt build, secret scan | Works |
 | Snowflake, Databricks and Terraform files | Design only, never run in a cloud account |
@@ -45,9 +45,9 @@ The audited pipeline and the reports are two separate paths today. Joining them 
 
 ## Known gaps
 
-- **SLA breaches are undercounted.** Open tickets that are already past their deadline are not counted as breached.
-- **New tickets do not reach the reports.** The pipeline writes to `staging`, while the reports read from `raw`.
-- **Sample data only.** There is no import from Jira Service Management or another help desk yet.
+- **SLA time runs around the clock.** Business hours, holidays and time spent waiting for the customer are not taken out, so results can differ from the SLA figures in Jira.
+- **CSV files only.** There is no live connection to Jira Service Management or another help desk yet.
+- **No status history from CSV files.** Reports on how a ticket moved between statuses only work with the sample.
 - **Local setup only.** Secret management, backups, access roles and personal data deletion rules are not included.
 
 ## Requirements
@@ -85,18 +85,43 @@ set -a; . ./.env; set +a
 docker compose up -d --wait
 python -m service_ops database initialise
 python -m service_ops database load-sample
+python -m service_ops pipeline run-pipeline
 cp dbt/service_ops/profiles.yml.example dbt/service_ops/profiles.yml
 dbt build --project-dir dbt/service_ops --profiles-dir dbt/service_ops
 ```
 
 The reporting tables are created in the `dbt_analytics` schema. The main ones are `mart_sla_analysis`, `mart_team_performance`, `mart_category_recurrence` and `mart_service_operations_daily`.
 
-To run the audited pipeline and see its run history:
+Open tickets are measured up to the moment `dbt build` runs. To repeat a report for an earlier moment, add `--vars '{as_of: "2026-12-01T00:00:00Z"}'`.
+
+To see the run history:
 
 ```bash
-python -m service_ops pipeline run-pipeline
 python -m service_ops pipeline show-status
 ```
+
+## Import a Jira CSV export
+
+Use an empty database, so the sample tickets do not end up in the same reports.
+
+1. Export the tickets from Jira as CSV.
+2. Copy [config/jira_csv.toml](config/jira_csv.toml) and set the column names, time zone, priorities and SLA hours.
+3. Check the file first. This does not touch the database:
+
+```bash
+python -m service_ops pipeline import-csv tickets.csv --config my_config.toml --dry-run
+```
+
+4. Import it and rebuild the reports:
+
+```bash
+python -m service_ops pipeline import-csv tickets.csv --config my_config.toml
+dbt build --project-dir dbt/service_ops --profiles-dir dbt/service_ops
+```
+
+Only the mapped columns are stored. Summaries, comments and names are not read into the database. Rows that cannot be read are listed with their row number and reason. Importing a newer export updates changed tickets and adds missing ones.
+
+There is a made-up example in `data/sample/jira/export_example.csv`.
 
 To generate a larger set of made-up tickets:
 

@@ -105,3 +105,21 @@ contract before dbt is introduced.
 **Rationale:** A watermark, run record, JSON-safe quarantine payload, and transactional staging
 write demonstrate recovery and observability without duplicating future dbt transformations in
 Python.
+
+## ADR-018: Measure open tickets against the time of the report
+
+**Decision:** An open ticket counts as breached once its age passes the SLA target. Reports use the build time, or the `as_of` variable when an earlier moment is needed.
+
+**Rationale:** Counting only resolved tickets hid the ones that were already late. The variable keeps a report repeatable.
+
+## ADR-019: Build reports from staged tickets
+
+**Decision:** `stg_tickets` reads the latest version of each ticket from `staging.ticket_ingest`. Teams, categories and status history still come from `raw`.
+
+**Rationale:** The sample and imported files now follow one path, so quarantine and run history apply to every ticket in the reports.
+
+## ADR-020: Import only mapped CSV columns
+
+**Decision:** A mapping file names the columns to read. Summaries, comments and people are not supported columns.
+
+**Rationale:** The reports do not need them, and leaving them out keeps most personal data out of the database.

@@ -330,3 +330,13 @@ Phase 4 will add dbt models to the Phase 3 raw/staging contract; no dbt code was
 - Extended independent ticket/history validation for full chronological transitions, continuous sequences, final status consistency, unresolved null handling, manifest checks, and corrupted/reordered history detection.
 - Final validation: `13 passed in 2.35s`; coverage `79%`; Ruff formatting/lint and mypy passed. Ruff format initially reported two new test files and was corrected before final rerun.
 - Committed-sample validation read Parquet files under `data/sample/phase-01/`, matched all manifest counts and checksum `13563ac43159119f0ada365c208b3585aed69ebcbec919cee5a90c30dce2d683`, and returned `overall_result=pass`.
+
+## 2026-12-22: SLA count, report source and CSV import
+
+- Open tickets past their deadline now count as breached in the ticket, team, daily and SLA reports, the
+  analysis query and the Gold contract. On the 25-ticket sample the count went from 15 to 18.
+- The daily average resolution time is now weighted by ticket. It was an average of team averages.
+- The reports now use the latest staged version of each ticket.
+- Added `pipeline import-csv` with a mapping file and a dry run. It was tested on a made-up export only.
+- Checks on PostgreSQL 16 without Docker: 26 tests, Ruff, mypy and SQLFluff passed. `dbt build` passed
+  for the sample and for the imported CSV.
